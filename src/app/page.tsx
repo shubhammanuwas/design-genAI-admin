@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/admin";
+import { captionRatingsUrl } from "@/lib/links";
 import type { Generation, Profile, UserRecord, Vote, VoteCount } from "@/lib/database";
-import { signOut, createGeneration, deleteGeneration, setProfileSuperadmin, updateGeneration } from "./admin/actions";
+import { signOut, createGeneration, deleteGeneration, setProfileSuperadmin, updateGeneration, voteOnGeneration } from "./admin/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -37,18 +38,22 @@ export default async function AdminPage({
           <p className="denied-note">
             In Supabase SQL Editor, set <code>profiles.is_superadmin</code> to <code>true</code> for your profile, then refresh.
           </p>
+          <a className="caption-site-link" href={captionRatingsUrl}>
+            Just here to rate captions? Go to the caption site <span aria-hidden="true">↗</span>
+          </a>
           <form action={signOut}><button className="quiet-button">Sign out</button></form>
         </section>
       </main>
     );
   }
 
-  const [profilesResult, usersResult, generationsResult, votesResult, countsResult, profileCountResult, userCountResult, generationCountResult, voteCountResult] =
+  const [profilesResult, usersResult, generationsResult, votesResult, ownVotesResult, countsResult, profileCountResult, userCountResult, generationCountResult, voteCountResult] =
     await Promise.all([
       supabase.from("profiles").select("id, first_name, last_name, avatar_url, created_at, is_superadmin").order("created_at", { ascending: false }).limit(100),
       supabase.from("users").select("id, created_at").order("created_at", { ascending: false }).limit(8),
       supabase.from("generations").select("id, user_id, photo_path, prompt, caption, created_at").order("created_at", { ascending: false }).limit(12),
       supabase.from("caption_votes").select("generation_id, user_id, value, created_at").order("created_at", { ascending: false }).limit(8),
+      supabase.from("caption_votes").select("generation_id, value").eq("user_id", user!.id),
       supabase.rpc("get_caption_vote_counts"),
       supabase.from("profiles").select("id", { count: "exact", head: true }),
       supabase.from("users").select("id", { count: "exact", head: true }),
@@ -56,7 +61,7 @@ export default async function AdminPage({
       supabase.from("caption_votes").select("generation_id", { count: "exact", head: true }),
     ]);
 
-  const queryError = profilesResult.error ?? usersResult.error ?? generationsResult.error ?? votesResult.error ?? countsResult.error ??
+  const queryError = profilesResult.error ?? usersResult.error ?? generationsResult.error ?? votesResult.error ?? ownVotesResult.error ?? countsResult.error ??
     profileCountResult.error ?? userCountResult.error ?? generationCountResult.error ?? voteCountResult.error;
   if (queryError) throw new Error(`Could not load admin data: ${queryError.message}`);
 
@@ -64,7 +69,9 @@ export default async function AdminPage({
   const users = (usersResult.data ?? []) as UserRecord[];
   const generations = (generationsResult.data ?? []) as Generation[];
   const votes = (votesResult.data ?? []) as Vote[];
+  const ownVotes = new Map((ownVotesResult.data ?? []).map((vote) => [vote.generation_id, vote.value]));
   const counts = (countsResult.data ?? []) as VoteCount[];
+  const voteCountsByGeneration = new Map(counts.map((count) => [count.generation_id, count]));
   const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
   const generationById = new Map(generations.map((generation) => [generation.id, generation]));
   const totalUpvotes = counts.reduce((sum, item) => sum + Number(item.upvotes), 0);
@@ -86,6 +93,7 @@ export default async function AdminPage({
   const noticeMessage = notice === "created" ? "Media created successfully."
     : notice === "updated" ? "Media updated successfully."
       : notice === "deleted" ? "Media deleted successfully."
+        : notice === "voted" ? "Your vote was saved."
         : notice === "promoted" ? "Member promoted to superadmin."
           : notice === "demoted" ? "Superadmin changed to member."
             : null;
@@ -104,6 +112,7 @@ export default async function AdminPage({
           <a href="#members"><span>♙</span>Profiles <i>{profileCountResult.count ?? 0}</i></a>
           <a href="#media"><span>▧</span>AI media <i>{generationCountResult.count ?? 0}</i></a>
           <a href="#ratings"><span>↗</span>Ratings <i>{voteCountResult.count ?? 0}</i></a>
+          <Link href="/settings"><span>⌘</span>AI configuration</Link>
         </nav>
         <div className="sidebar-note">
           <span className="live-dot" />
@@ -211,8 +220,26 @@ export default async function AdminPage({
                 <div className="media-image"><Image src={supabase.storage.from("generation-photos").getPublicUrl(generation.photo_path).data.publicUrl} alt="" fill sizes="(max-width: 700px) 100vw, 300px" unoptimized /></div>
                 <div className="media-content">
                   <div className="media-topline"><span>{displayName(profileById.get(generation.user_id))}</span><time>{formatDate(generation.created_at)}</time></div>
+                  <div className="admin-voting">
+                    <span className="admin-voting-label">YOUR VOTE</span>
+                    <form action={voteOnGeneration}>
+                      <input type="hidden" name="generation_id" value={generation.id} />
+                      <input type="hidden" name="value" value="1" />
+                      <button className={`vote-button up ${ownVotes.get(generation.id) === 1 ? "selected" : ""}`} type="submit" aria-pressed={ownVotes.get(generation.id) === 1}>
+                        ↑ Upvote <span>{voteCountsByGeneration.get(generation.id)?.upvotes ?? 0}</span>
+                      </button>
+                    </form>
+                    <form action={voteOnGeneration}>
+                      <input type="hidden" name="generation_id" value={generation.id} />
+                      <input type="hidden" name="value" value="-1" />
+                      <button className={`vote-button down ${ownVotes.get(generation.id) === -1 ? "selected" : ""}`} type="submit" aria-pressed={ownVotes.get(generation.id) === -1}>
+                        ↓ Downvote <span>{voteCountsByGeneration.get(generation.id)?.downvotes ?? 0}</span>
+                      </button>
+                    </form>
+                  </div>
                   <form action={updateGeneration} className="edit-form">
                     <input type="hidden" name="id" value={generation.id} />
+                    <label>Replace image<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" /></label>
                     <label>Caption<textarea name="caption" defaultValue={generation.caption} maxLength={500} required rows={2} /></label>
                     <label>Prompt<input name="prompt" defaultValue={generation.prompt} maxLength={500} required /></label>
                     <button className="text-button" type="submit">Save changes <span>↗</span></button>

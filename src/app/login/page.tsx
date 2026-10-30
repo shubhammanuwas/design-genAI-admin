@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/admin";
+import { captionRatingsUrl } from "@/lib/links";
 import { GoogleSignInButton } from "./sign-in-button";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,9 @@ export default async function LoginPage({
         ) : (
           <GoogleSignInButton />
         )}
+        <a className="caption-site-link" href={captionRatingsUrl}>
+          Just here to rate captions? Go to the caption site <span aria-hidden="true">↗</span>
+        </a>
         {!supabase ? <p className="form-error">Supabase environment variables are not configured.</p> : null}
         {params.reason === "google" ? <p className="form-error">Use the Google account configured for this admin area.</p> : null}
         {params.error ? <p className="form-error">Google sign-in did not complete. Check the OAuth redirect configuration and try again.</p> : null}

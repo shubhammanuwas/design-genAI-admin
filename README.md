@@ -11,10 +11,27 @@ database boundary.
 
 Run [`supabase/admin.sql`](./supabase/admin.sql) in the Supabase Dashboard's
 SQL Editor after the media app's schema in `assignment-4.sql` has been applied.
-It adds the role field and admin-only policies. Do not add a Supabase
-`service_role` key to this app: it bypasses RLS and is not needed.
-If you already ran an earlier version of this script, run it again to add the
-superadmin-only role management function used by the dashboard.
+It adds the role field, admin-only policies, and the admin data tables for
+prompt chains, terms, generation requests/examples, LLM providers/models/
+responses, and signup allowlists. It is safe to rerun after applying an earlier
+version. Do not add a Supabase `service_role` key to this app: it bypasses RLS
+and is not needed.
+
+The AI configuration page is available from the dashboard's left navigation.
+It reads prompt chains, steps, generation requests, and LLM responses; lets
+superadmins update prompt-chain weights; and provides create/read/update/delete
+for terms, generation examples, providers, models, allowed domains, and
+whitelisted emails. Admins can also upvote or downvote each media item using
+their own account; changing a vote updates that same vote rather than adding a
+second one. Editable records use JSON objects in the form, with example values
+provided in each section. The admin dashboard also supports replacing uploaded
+generation images.
+
+These supporting tables are admin-managed data. The current caption app does
+not yet use them to run an LLM workflow or enforce signup allowlists; those
+application integrations must be implemented in the app that handles
+generation and signup. Provider records store identifiers and base URLs only:
+never store API credentials in these tables or in this repository.
 
 ## 2. Bootstrap the first superadmin
 
@@ -70,8 +87,10 @@ provider setup. This is a separate URL from the app's `/auth/callback`.
 
 Copy `.env.example` to `.env.local` for local development. Set the public
 Supabase URL and publishable key locally and in the Vercel project's
-Environment Variables. Never use a service-role key or put secrets in
-`NEXT_PUBLIC_` variables.
+Environment Variables. Set `NEXT_PUBLIC_CAPTION_SITE_URL` to the caption and
+ratings app URL (use `http://localhost:3000` when both apps are local). This
+link is shown to people who visit the admin login or don't have the superadmin
+role. Never use a service-role key or put secrets in `NEXT_PUBLIC_` variables.
 
 ```bash
 npm install
